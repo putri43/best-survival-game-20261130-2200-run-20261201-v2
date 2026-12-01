@@ -1,7 +1,11 @@
 // Ash, the castaway: movement, health, hunger and eating.
-import { PLAYER_SPEED, PLAYER_RADIUS, WORLD_W, WORLD_H, HP_MAX, HUNGER_MAX, BERRY_FOOD } from './config.js';
+import {
+  PLAYER_SPEED, PLAYER_RADIUS,
+  WORLD_W, WORLD_H,
+  HP_MAX, HUNGER_MAX, BERRY_FOOD,
+} from './config.js';
 
-export function createPlayer() {
+function newPlayer() {
   return {
     x: WORLD_W / 2,
     y: WORLD_H / 2 + 60,
@@ -22,14 +26,16 @@ export function createPlayer() {
 }
 
 // Move with the held keys; clamp to the island; track walk phase.
-export function movePlayer(player, input, dt) {
-  let dx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-  let dy = (input.down ? 1 : 0) - (input.up ? 1 : 0);
-  const len = Math.hypot(dx, dy);
+function stepPlayer(player, input, dt) {
+  const dxRaw = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  const dyRaw = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+  const len = Math.hypot(dxRaw, dyRaw);
+  let dx = dxRaw;
+  let dy = dyRaw;
   if (len > 0) {
     dx /= len;
     dy /= len;
-    player.facing = dx !== 0 ? Math.sign(dx) : player.facing;
+    if (dx !== 0) player.facing = Math.sign(dx);
     player.walkPhase += dt * 9;
     player.moving = true;
   } else {
@@ -42,7 +48,7 @@ export function movePlayer(player, input, dt) {
 }
 
 // Hunger drains with time; starving drains health; a full belly heals.
-export function updateVitals(player, dt) {
+function tickVitals(player, dt) {
   player.hunger = Math.max(0, player.hunger - (100 / 360) * dt);
   if (player.hunger <= 0) {
     player.hp = Math.max(0, player.hp - dt * 0.12);
@@ -54,7 +60,7 @@ export function updateVitals(player, dt) {
 }
 
 // Eat one berry: +30 hunger, only when hungry and berries are held.
-export function eatBerry(player, inv) {
+function eatOneBerry(player, inv) {
   if (inv.berry <= 0) return 'No berries — gather from a bush.';
   if (player.hunger >= HUNGER_MAX) return 'Already full.';
   inv.berry -= 1;
@@ -63,15 +69,20 @@ export function eatBerry(player, inv) {
   return null;
 }
 
-export function hurtPlayer(player, amount) {
+function harmPlayer(player, amount) {
   player.hp = Math.max(0, player.hp - amount);
   player.hurtFlash = 0.5;
 }
 
-export function isDead(player) {
+function deadYet(player) {
   return player.hp <= 0;
 }
 
-export function playerRadius() {
+function heroRadius() {
   return PLAYER_RADIUS;
 }
+
+export {
+  newPlayer, stepPlayer, tickVitals, eatOneBerry,
+  harmPlayer, deadYet, heroRadius,
+};

@@ -6,21 +6,28 @@
 // clearing (880, 540) — the staged shots all happen there, and a
 // bare clearing reads as an empty game.
 import { WORLD_W, WORLD_H, NODE_COUNTS, WALL_HP } from './config.js';
-import { makeRng, randInt } from './random.js';
+import { seededRng, intInRange } from './random.js';
 
-const MARGIN = 90;
+const EDGE = 90;
 // Camp clearing centre — the heart of every staged shot.
 const CAMP_X = 880;
 const CAMP_Y = 540;
+const MIN_GAP = 80;
+
+// Squared-distance test: are two points closer than minDist?
+function overlaps(a, b, minDist) {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return dx * dx + dy * dy < minDist * minDist;
+}
 
 // Scatter nodes so none sits on the beach ring or on another node.
-function scatter(rng, count, taken) {
+function scatterNodes(rng, count, taken) {
   const nodes = [];
-  let guard = 0;
-  while (nodes.length < count && guard++ < 4000) {
-    const x = randInt(rng, MARGIN, WORLD_W - MARGIN);
-    const y = randInt(rng, MARGIN + 60, WORLD_H - MARGIN);
-    if (taken.some((t) => (t.x - x) ** 2 + (t.y - y) ** 2 < 80 * 80)) continue;
+  for (let guard = 0; nodes.length < count && guard < 4000; guard++) {
+    const x = intInRange(rng, EDGE, WORLD_W - EDGE);
+    const y = intInRange(rng, EDGE + 60, WORLD_H - EDGE);
+    if (taken.some((t) => overlaps(t, { x, y }, MIN_GAP))) continue;
     const node = { x, y, amount: 3, sway: rng() * Math.PI * 2 };
     taken.push(node);
     nodes.push(node);
@@ -30,7 +37,7 @@ function scatter(rng, count, taken) {
 
 // A few nodes planted close to the camp on purpose: the player gathers
 // here first, and the cover shot wants trees and berries in frame.
-function campCluster(rng, taken) {
+function campGrove(rng, taken) {
   const spots = [
     { dx: -260, dy: -150, kind: 'tree' },
     { dx: 250, dy: -120, kind: 'tree' },
@@ -43,7 +50,7 @@ function campCluster(rng, taken) {
   for (const s of spots) {
     const x = CAMP_X + s.dx + Math.floor(rng() * 40) - 20;
     const y = CAMP_Y + s.dy + Math.floor(rng() * 40) - 20;
-    if (taken.some((t) => (t.x - x) ** 2 + (t.y - y) ** 2 < 80 * 80)) continue;
+    if (taken.some((t) => overlaps(t, { x, y }, MIN_GAP))) continue;
     const node = { x, y, amount: 3, sway: rng() * Math.PI * 2, kind: s.kind };
     taken.push(node);
     out.push(node);
@@ -51,21 +58,21 @@ function campCluster(rng, taken) {
   return out;
 }
 
-export function createWorld(seed) {
-  const rng = makeRng(seed);
+function newWorld(seed) {
+  const rng = seededRng(seed);
   const taken = [];
-  const cluster = campCluster(rng, taken);
+  const grove = campGrove(rng, taken);
   const trees = [
-    ...scatter(rng, NODE_COUNTS.tree, taken).map((n) => ({ ...n, kind: 'tree' })),
-    ...cluster.filter((n) => n.kind === 'tree'),
+    ...scatterNodes(rng, NODE_COUNTS.tree, taken).map((n) => ({ ...n, kind: 'tree' })),
+    ...grove.filter((n) => n.kind === 'tree'),
   ];
   const stones = [
-    ...scatter(rng, NODE_COUNTS.stone, taken).map((n) => ({ ...n, kind: 'stone' })),
-    ...cluster.filter((n) => n.kind === 'stone'),
+    ...scatterNodes(rng, NODE_COUNTS.stone, taken).map((n) => ({ ...n, kind: 'stone' })),
+    ...grove.filter((n) => n.kind === 'stone'),
   ];
   const bushes = [
-    ...scatter(rng, NODE_COUNTS.bush, taken).map((n) => ({ ...n, kind: 'bush' })),
-    ...cluster.filter((n) => n.kind === 'bush'),
+    ...scatterNodes(rng, NODE_COUNTS.bush, taken).map((n) => ({ ...n, kind: 'bush' })),
+    ...grove.filter((n) => n.kind === 'bush'),
   ];
   return {
     seed,
@@ -93,15 +100,15 @@ export function createWorld(seed) {
 }
 
 // Every node of every kind, for gather scans.
-export function allNodes(world) {
+function everyNode(world) {
   return [...world.trees, ...world.stones, ...world.bushes];
 }
 
 // A node with resources left, nearest to (x, y), within range — or null.
-export function nearestNode(world, x, y, range) {
+function closestNode(world, x, y, range) {
   let best = null;
   let bestD = range * range;
-  for (const node of allNodes(world)) {
+  for (const node of everyNode(world)) {
     if (node.amount <= 0) continue;
     const d = (node.x - x) ** 2 + (node.y - y) ** 2;
     if (d < bestD) {
@@ -114,24 +121,24 @@ export function nearestNode(world, x, y, range) {
 
 // Regrow one unit on a depleted node now and then, so the island never
 // runs dry before Day 4.
-export function regrow(world, rng, dt) {
+function regrowNodes(world, rng, dt) {
   if (rng() > dt * 0.02) return;
-  const depleted = allNodes(world).filter((n) => n.amount < 3);
+  const depleted = everyNode(world).filter((n) => n.amount < 3);
   if (depleted.length === 0) return;
   depleted[Math.floor(rng() * depleted.length)].amount += 1;
 }
 
-export function addWall(world, x, y) {
+function raiseWall(world, x, y) {
   const wall = { x, y, hp: WALL_HP, maxHp: WALL_HP };
   world.walls.push(wall);
   return wall;
 }
 
-export function addFloat(world, x, y, text, color) {
+function spawnFloat(world, x, y, text, color) {
   world.floats.push({ x, y, text, color: color ?? '#ffe9a8', life: 1.4, maxLife: 1.4 });
 }
 
-export function updateFloats(world, dt) {
+function tickFloats(world, dt) {
   for (const f of world.floats) {
     f.life -= dt;
     f.y -= 26 * dt;
@@ -139,6 +146,11 @@ export function updateFloats(world, dt) {
   world.floats = world.floats.filter((f) => f.life > 0);
 }
 
-export function dropLoot(world, x, y, kind) {
+function dropItem(world, x, y, kind) {
   world.loot.push({ x, y, kind, bob: 0 });
 }
+
+export {
+  newWorld, everyNode, closestNode, regrowNodes,
+  raiseWall, spawnFloat, tickFloats, dropItem,
+};

@@ -1,26 +1,26 @@
 // Synthesised sound effects (WebAudio, no audio files, no network).
 // Silent until the player first interacts — browsers require a gesture.
-let ctx = null;
+let sharedCtx = null;
 
-function ac() {
-  if (ctx) return ctx;
+function audioCtx() {
+  if (sharedCtx) return sharedCtx;
   try {
     const AC = window.AudioContext ?? window.webkitAudioContext;
     if (!AC) return null;
-    ctx = new AC();
-    return ctx;
+    sharedCtx = new AC();
+    return sharedCtx;
   } catch {
     return null;
   }
 }
 
-export function unlockAudio() {
-  const c = ac();
+function enableAudio() {
+  const c = audioCtx();
   if (c && c.state === 'suspended') c.resume().catch(() => {});
 }
 
-function blip(freq, dur, type, vol, slideTo) {
-  const c = ac();
+function tone(freq, dur, type, vol, slideTo) {
+  const c = audioCtx();
   if (!c) return;
   try {
     const osc = c.createOscillator();
@@ -38,8 +38,8 @@ function blip(freq, dur, type, vol, slideTo) {
   }
 }
 
-function noiseBurst(dur, vol) {
-  const c = ac();
+function noise(dur, vol) {
+  const c = audioCtx();
   if (!c) return;
   try {
     const len = Math.floor(c.sampleRate * dur);
@@ -57,14 +57,16 @@ function noiseBurst(dur, vol) {
   }
 }
 
-export const sfx = {
-  pickup() { blip(660, 0.09, 'sine', 0.12, 990); },
-  chop() { noiseBurst(0.06, 0.1); blip(180, 0.07, 'triangle', 0.1, 120); },
-  craft() { blip(392, 0.12, 'triangle', 0.14, 523); setTimeout(() => blip(523, 0.14, 'triangle', 0.12, 659), 90); },
-  hit() { noiseBurst(0.09, 0.16); blip(220, 0.1, 'square', 0.08, 110); },
-  bite() { blip(140, 0.18, 'sawtooth', 0.14, 70); },
-  chew() { noiseBurst(0.12, 0.12); },
-  eat() { blip(520, 0.08, 'sine', 0.12, 780); },
-  howl() { blip(320, 0.7, 'sine', 0.07, 640); },
-  win() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip(f, 0.22, 'triangle', 0.14), i * 130)); },
+const sounds = {
+  pickup() { tone(660, 0.09, 'sine', 0.12, 990); },
+  chop() { noise(0.06, 0.1); tone(180, 0.07, 'triangle', 0.1, 120); },
+  craft() { tone(392, 0.12, 'triangle', 0.14, 523); setTimeout(() => tone(523, 0.14, 'triangle', 0.12, 659), 90); },
+  hit() { noise(0.09, 0.16); tone(220, 0.1, 'square', 0.08, 110); },
+  bite() { tone(140, 0.18, 'sawtooth', 0.14, 70); },
+  chew() { noise(0.12, 0.12); },
+  eat() { tone(520, 0.08, 'sine', 0.12, 780); },
+  howl() { tone(320, 0.7, 'sine', 0.07, 640); },
+  win() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.22, 'triangle', 0.14), i * 130)); },
 };
+
+export { sounds, enableAudio };

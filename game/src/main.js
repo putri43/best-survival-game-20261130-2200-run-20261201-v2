@@ -1,33 +1,33 @@
 // Emberfall Isle v2 — the loop: input, the day-night update, the render.
 // Play with WASD/arrows + mouse. Survive to dawn of Day 4.
 import { VIEW_W, VIEW_H, SPEAR_SECONDS } from './config.js';
-import { makeRng } from './random.js';
-import { createWorld, regrow, updateFloats, addFloat } from './world.js';
-import { createPlayer, movePlayer, updateVitals, eatBerry, isDead } from './player.js';
-import { createGather, updateGather, gatherPrompt } from './gather.js';
-import { craftCampfire, craftWall, craftSpear } from './craft.js';
-import { createWolves, spawnNightPack, updateWolves, spearHit, fleeAll } from './threat.js';
-import { createClock, advanceClock, hasWon } from './daynight.js';
-import { drawWorld } from './render.js';
-import { drawHud, drawTitle } from './hud.js';
-import { stageShot, addToast } from './shots.js';
-import { sfx, unlockAudio } from './audio.js';
+import { seededRng } from './random.js';
+import { newWorld, regrowNodes, tickFloats, spawnFloat } from './world.js';
+import { newPlayer, stepPlayer, tickVitals, eatOneBerry, deadYet } from './player.js';
+import { newGather, tickGather, gatherHint } from './gather.js';
+import { buildCampfire, buildWall, buildSpear } from './craft.js';
+import { newPack, spawnPack, tickWolves, spearStrike, scatterPack } from './threat.js';
+import { newClock, tickClock, wonYet } from './daynight.js';
+import { paintScene } from './render.js';
+import { paintHud, paintTitle } from './hud.js';
+import { stageNamedShot, pushToast } from './shots.js';
+import { sounds, enableAudio } from './audio.js';
 
 const params = new URLSearchParams(location.search);
-const SHOT = params.get('shot');
-const SEED = Number(params.get('seed') ?? 7) || 7;
+const SHOT_NAME = params.get('shot');
+const SEED_NUM = Number(params.get('seed') ?? 7) || 7;
 
-function createGame(seed) {
-  const world = createWorld(seed);
+function newGame(seed) {
+  const world = newWorld(seed);
   return {
     seed,
-    rng: makeRng(seed * 31 + 5),
+    rng: seededRng(seed * 31 + 5),
     world,
-    player: createPlayer(),
+    player: newPlayer(),
     inv: { wood: 0, stone: 0, berry: 0, pelt: 0 },
-    clock: createClock(),
-    wolves: createWolves(),
-    gather: createGather(),
+    clock: newClock(),
+    wolves: newPack(),
+    gather: newGather(),
     toasts: [],
     started: false,
     won: false,
@@ -38,13 +38,13 @@ function createGame(seed) {
   };
 }
 
-let state = createGame(SEED);
+let state = newGame(SEED_NUM);
 // Test hook: lets an automated play-test read (never write) live state.
 window.__game = state;
 
 // --- input ----------------------------------------------------------
 
-const KEYMAP = {
+const KEYS = {
   KeyW: 'up', ArrowUp: 'up',
   KeyS: 'down', ArrowDown: 'down',
   KeyA: 'left', ArrowLeft: 'left',
@@ -52,43 +52,43 @@ const KEYMAP = {
   KeyE: 'gather',
 };
 
-function toast(text) {
-  addToast(state, text);
+function say(text) {
+  pushToast(state, text);
   if (state.toasts.length > 4) state.toasts.shift();
 }
 
-function tryCraft(fn) {
-  const msg = fn(state, sfx);
-  if (msg) toast(msg);
+function attemptCraft(fn) {
+  const msg = fn(state, sounds);
+  if (msg) say(msg);
 }
 
-function swingSpear() {
+function swing() {
   const p = state.player;
   if (!p.spear || p.swing > 0) return;
   p.swing = SPEAR_SECONDS;
   p.swingAngle = p.facing === 1 ? 0 : Math.PI;
-  spearHit(state.wolves, state.world, p, sfx);
+  spearStrike(state.wolves, state.world, p, sounds);
 }
 
 window.addEventListener('keydown', (e) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
-  const mapped = KEYMAP[e.code];
+  const mapped = KEYS[e.code];
   if (mapped) state.input[mapped] = true;
   if (e.repeat) return;
-  if (e.code === 'Digit1') tryCraft(craftCampfire);
-  if (e.code === 'Digit2') tryCraft(craftWall);
-  if (e.code === 'Digit3') tryCraft(craftSpear);
+  if (e.code === 'Digit1') attemptCraft(buildCampfire);
+  if (e.code === 'Digit2') attemptCraft(buildWall);
+  if (e.code === 'Digit3') attemptCraft(buildSpear);
   if (e.code === 'KeyQ') {
-    const msg = eatBerry(state.player, state.inv);
-    if (msg) toast(msg);
-    else sfx.eat();
+    const msg = eatOneBerry(state.player, state.inv);
+    if (msg) say(msg);
+    else sounds.eat();
   }
-  if (e.code === 'Space') swingSpear();
-  if (e.code === 'KeyR' && (state.dead || state.won)) state = createGame(SEED);
+  if (e.code === 'Space') swing();
+  if (e.code === 'KeyR' && (state.dead || state.won)) state = newGame(SEED_NUM);
 });
 
 window.addEventListener('keyup', (e) => {
-  const mapped = KEYMAP[e.code];
+  const mapped = KEYS[e.code];
   if (mapped) state.input[mapped] = false;
 });
 
@@ -96,14 +96,14 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 
 canvas.addEventListener('mousedown', (e) => {
-  unlockAudio();
+  enableAudio();
   if (!state.started) {
     state.started = true;
-    toast('Gather wood, stone and berries — build before dark!');
+    say('Gather wood, stone and berries — build before dark!');
     return;
   }
   state.input.mouse = true;
-  if (state.player.spear) swingSpear();
+  if (state.player.spear) swing();
 });
 window.addEventListener('mouseup', () => {
   state.input.mouse = false;
@@ -111,28 +111,28 @@ window.addEventListener('mouseup', () => {
 
 // --- update ---------------------------------------------------------
 
-function update(dt) {
+function tick(dt) {
   const { player, clock, world } = state;
   state.time += dt;
 
-  const edge = advanceClock(clock, dt);
+  const edge = tickClock(clock, dt);
   if (edge === 'night' && state.wolves.spawnedNight !== clock.day) {
-    const n = spawnNightPack(state.wolves, world, player, clock.day, state.rng);
-    toast(`${n} ember wolves are coming — stay in the light!`);
-    sfx.howl();
+    const n = spawnPack(state.wolves, world, player, clock.day, state.rng);
+    say(`${n} ember wolves are coming — stay in the light!`);
+    sounds.howl();
   }
   if (edge === 'dawn') {
-    fleeAll(state.wolves);
+    scatterPack(state.wolves);
   }
 
-  movePlayer(player, state.input, dt);
-  updateVitals(player, dt);
+  stepPlayer(player, state.input, dt);
+  tickVitals(player, dt);
 
   const holding = state.input.gather || state.input.mouse;
-  updateGather(state.gather, world, player, state.inv, holding, dt, sfx);
-  state.prompt = gatherPrompt(state.gather, world, player);
+  tickGather(state.gather, world, player, state.inv, holding, dt, sounds);
+  state.prompt = gatherHint(state.gather, world, player);
 
-  updateWolves(state.wolves, world, player, dt, sfx);
+  tickWolves(state.wolves, world, player, dt, sounds);
 
   // Walk over dropped loot to pick it up.
   for (let i = world.loot.length - 1; i >= 0; i--) {
@@ -140,34 +140,34 @@ function update(dt) {
     if (Math.hypot(l.x - player.x, l.y - player.y) < 36) {
       if (l.kind === 'pelt') {
         state.inv.pelt += 1;
-        addFloat(world, l.x, l.y - 20, '+1 PELT', '#ffb347');
-        sfx.pickup();
+        spawnFloat(world, l.x, l.y - 20, '+1 PELT', '#ffb347');
+        sounds.pickup();
       }
       world.loot.splice(i, 1);
     }
   }
 
   if (player.swing > 0) player.swing -= dt;
-  regrow(world, state.rng, dt);
-  updateFloats(world, dt);
+  regrowNodes(world, state.rng, dt);
+  tickFloats(world, dt);
   for (const t of state.toasts) t.life -= dt;
   state.toasts = state.toasts.filter((t) => t.life > 0);
 
-  if (!state.won && hasWon(clock)) {
+  if (!state.won && wonYet(clock)) {
     state.won = true;
-    fleeAll(state.wolves);
-    sfx.win();
+    scatterPack(state.wolves);
+    sounds.win();
   }
-  if (!state.dead && isDead(player)) {
+  if (!state.dead && deadYet(player)) {
     state.dead = true;
   }
 }
 
 // --- render ---------------------------------------------------------
 
-function render() {
-  drawWorld(ctx, state, state.time);
-  drawHud(ctx, state);
+function paint() {
+  paintScene(ctx, state, state.time);
+  paintHud(ctx, state);
   if (state.prompt && state.started && !state.won && !state.dead) {
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 17px "Trebuchet MS", sans-serif';
@@ -175,28 +175,28 @@ function render() {
     ctx.fillText(state.prompt, VIEW_W / 2, VIEW_H - 128);
     ctx.textAlign = 'left';
   }
-  if (!state.started) drawTitle(ctx);
+  if (!state.started) paintTitle(ctx);
 }
 
 // --- boot -----------------------------------------------------------
 
-if (SHOT) {
+if (SHOT_NAME) {
   // Screenshot mode: stage the real game state, render one frozen
   // frame, and signal readiness. No title screen, no simulation.
   state.started = true;
-  const ok = stageShot(state, SHOT);
+  const ok = stageNamedShot(state, SHOT_NAME);
   if (!ok) document.title = 'bad-shot';
-  render();
+  paint();
   window.__shotReady = true;
 } else {
   let last = performance.now();
-  function frame(now) {
+  function loop(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (state.started && !state.dead) update(dt);
+    if (state.started && !state.dead) tick(dt);
     else state.time += dt;
-    render();
-    requestAnimationFrame(frame);
+    paint();
+    requestAnimationFrame(loop);
   }
-  requestAnimationFrame(frame);
+  requestAnimationFrame(loop);
 }

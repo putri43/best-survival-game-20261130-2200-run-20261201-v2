@@ -1,22 +1,25 @@
 // Ember wolves: they hunt at night, prowl outside the campfire's
 // light, chew through walls, and bite. Dawn sends them fleeing.
-import { WOLF_HP, WOLF_SPEED, WOLF_BITE_SECONDS, WOLVES_PER_NIGHT, SPEAR_RANGE, SPEAR_ARC, WORLD_W, WORLD_H } from './config.js';
-import { inFirelight } from './craft.js';
-import { addFloat, dropLoot } from './world.js';
-import { hurtPlayer } from './player.js';
+import {
+  WOLF_HP, WOLF_SPEED, WOLF_BITE_SECONDS, WOLVES_PER_NIGHT,
+  SPEAR_RANGE, SPEAR_ARC, WORLD_W, WORLD_H,
+} from './config.js';
+import { insideFirelight } from './craft.js';
+import { spawnFloat, dropItem } from './world.js';
+import { harmPlayer } from './player.js';
 
-export function createWolves() {
+function newPack() {
   return { list: [], spawnedNight: 0, biteTimer: 0 };
 }
 
 // How many wolves tonight, by night number (night 1 = Day 1's night).
-export function wolvesTonight(day) {
+function packSize(day) {
   return WOLVES_PER_NIGHT[Math.min(day, WOLVES_PER_NIGHT.length - 1)] ?? 2;
 }
 
 // Spawn tonight's pack at the treeline, just out of sight.
-export function spawnNightPack(wolves, world, player, day, rng) {
-  const count = wolvesTonight(day);
+function spawnPack(wolves, world, player, day, rng) {
+  const count = packSize(day);
   for (let i = 0; i < count; i++) {
     const side = Math.floor(rng() * 4);
     let x;
@@ -34,7 +37,7 @@ export function spawnNightPack(wolves, world, player, day, rng) {
   return count;
 }
 
-function nearestWall(world, x, y, range) {
+function closestWall(world, x, y, range) {
   let best = null;
   let bestD = range * range;
   for (const w of world.walls) {
@@ -47,7 +50,7 @@ function nearestWall(world, x, y, range) {
   return best;
 }
 
-export function updateWolves(wolves, world, player, dt, sfx) {
+function tickWolves(wolves, world, player, dt, sfx) {
   for (const wolf of wolves.list) {
     wolf.phase += dt * 6;
     if (wolf.bite > 0) wolf.bite -= dt;
@@ -68,7 +71,7 @@ export function updateWolves(wolves, world, player, dt, sfx) {
 
     // A lit campfire holds wolves at the edge of its light: they prowl
     // the rim instead of charging in.
-    if (inFirelight(world, wolf.x, wolf.y)) {
+    if (insideFirelight(world, wolf.x, wolf.y)) {
       wolf.state = 'prowl';
       const cx = world.campfire.x;
       const cy = world.campfire.y;
@@ -82,7 +85,7 @@ export function updateWolves(wolves, world, player, dt, sfx) {
     wolf.state = 'hunt';
 
     // A wall in the way gets chewed, not walked through.
-    const wall = nearestWall(world, wolf.x, wolf.y, 46);
+    const wall = closestWall(world, wolf.x, wolf.y, 46);
     if (wall && dist > 60) {
       wolf.chewTarget = wall;
       wolf.chew += dt;
@@ -92,7 +95,7 @@ export function updateWolves(wolves, world, player, dt, sfx) {
         if (sfx) sfx.chew();
         if (wall.hp <= 0) {
           world.walls.splice(world.walls.indexOf(wall), 1);
-          addFloat(world, wall.x, wall.y - 24, 'WALL DOWN!', '#ff7a6b');
+          spawnFloat(world, wall.x, wall.y - 24, 'WALL DOWN!', '#ff7a6b');
           wolf.chewTarget = null;
         }
       }
@@ -104,8 +107,8 @@ export function updateWolves(wolves, world, player, dt, sfx) {
     if (dist < 42) {
       if (wolf.bite <= 0) {
         wolf.bite = WOLF_BITE_SECONDS;
-        hurtPlayer(player, 1);
-        addFloat(world, player.x, player.y - 40, '-1 HP', '#ff7a6b');
+        harmPlayer(player, 1);
+        spawnFloat(world, player.x, player.y - 40, '-1 HP', '#ff7a6b');
         if (sfx) sfx.bite();
       }
       continue;
@@ -117,7 +120,7 @@ export function updateWolves(wolves, world, player, dt, sfx) {
 }
 
 // The spear swing: hits every wolf in front of Ash, in range and arc.
-export function spearHit(wolves, world, player, sfx) {
+function spearStrike(wolves, world, player, sfx) {
   let hits = 0;
   const dir = player.facing;
   for (const wolf of wolves.list) {
@@ -132,10 +135,10 @@ export function spearHit(wolves, world, player, sfx) {
     if (diff > SPEAR_ARC / 2 + 0.35) continue;
     wolf.hp -= 1;
     hits += 1;
-    addFloat(world, wolf.x, wolf.y - 26, 'HIT!', '#ffd23e');
+    spawnFloat(world, wolf.x, wolf.y - 26, 'HIT!', '#ffd23e');
     if (wolf.hp <= 0) {
-      dropLoot(world, wolf.x, wolf.y, 'pelt');
-      addFloat(world, wolf.x, wolf.y - 44, '+1 PELT', '#ffb347');
+      dropItem(world, wolf.x, wolf.y, 'pelt');
+      spawnFloat(world, wolf.x, wolf.y - 44, '+1 PELT', '#ffb347');
     } else {
       // A hit that doesn't kill sends the wolf running — it stops
       // being a threat for a moment (and stops carrying a tag).
@@ -147,6 +150,11 @@ export function spearHit(wolves, world, player, sfx) {
   return hits;
 }
 
-export function fleeAll(wolves) {
+function scatterPack(wolves) {
   for (const wolf of wolves.list) wolf.state = 'flee';
 }
+
+export {
+  newPack, packSize, spawnPack,
+  tickWolves, spearStrike, scatterPack,
+};
